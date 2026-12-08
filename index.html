@@ -77,6 +77,15 @@ h1,h2,h3,.h1,.h2,.h3,.h4,.h5,.h6{font-family:Manrope,"DM Sans",sans-serif;color:
 .side-bottom .logout-control{margin-right:auto}
 .mobile-logout{display:none}
 #toast{position:fixed;right:1rem;bottom:1rem;z-index:20;max-width:90vw}
+.calc-details{display:grid;gap:.75rem;margin-top:.85rem}
+.calc-step{min-width:0;padding:.85rem;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.calc-step-title{display:flex;align-items:center;margin-bottom:.6rem;font-weight:700}
+.calc-step-title strong{color:var(--accent-hover);font-size:.92rem}
+.calc-step-title math{font-size:1.08rem}
+.calc-equation{display:grid;grid-template-columns:6.25rem minmax(0,1fr);align-items:start;gap:.3rem .6rem}
+.calc-equation-label{padding-top:.28rem;color:var(--muted);font-size:.76rem;font-weight:600}
+.calc-equation math{display:block;max-width:100%;overflow-x:auto;overflow-y:hidden;padding:.1rem 0;color:var(--ink);font-size:1.04rem}
+.calc-equation .calc-result{font-weight:700;color:var(--accent-hover)}
 @media(max-width:767px){
 .app{display:block;min-height:100dvh}
 .side{display:none}
@@ -90,6 +99,10 @@ h1,h2,h3,.h1,.h2,.h3,.h4,.h5,.h6{font-family:Manrope,"DM Sans",sans-serif;color:
 .mobile-nav .nav-link-app{flex-direction:column;justify-content:center;gap:.15rem;padding:.35rem .15rem;font-size:.68rem;line-height:1.1}
 .mobile-nav .nav-mark{height:24px}
 .res{font-size:2rem}
+.calc-step{padding:.7rem}
+.calc-equation{grid-template-columns:1fr;gap:.1rem}
+.calc-equation-label{padding-top:.35rem}
+.calc-equation math{font-size:.98rem}
 #toast{bottom:calc(82px + env(safe-area-inset-bottom,0px))}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
@@ -197,7 +210,7 @@ h1,h2,h3,.h1,.h2,.h3,.h4,.h5,.h6{font-family:Manrope,"DM Sans",sans-serif;color:
 <button class="btn btn-outline-secondary" onclick="pdf(cur&&{I:cur.I,R:cur.R})">Ekspor PDF</button>
 <button class="btn btn-outline-secondary" onclick="build()">Reset</button></div>
 <details class="mt-3" open><summary class="fw-semibold">Detail perhitungan</summary>
-<div class="table-responsive"><table class="table table-sm small align-middle mb-0"><tbody id="det"></tbody></table></div></details>
+<div class="calc-details" id="det" aria-live="polite"></div></details>
 </div></div></div></div>
 </section>
 
@@ -269,20 +282,49 @@ const tps=N('tps');f.deviation=Number.isFinite(tps)&&tps!==0?(((f.Dmax*100)-tps)
 if(Object.values(f).some(x=>x!==null&&!isFinite(x)))throw'Lengkapi input untuk menghitung.';
 return{f,v,r,c:s.c,q}}
 const x=(n,d=4)=>Number(n).toFixed(d);
-function D(I,R){const f=R.f;return[
-['kTP','(273.2+T)/(273.2+T0) * P0/P',`(273.2+${I.temp})/(273.2+${I.t0}) * ${I.p0}/${I.press}`,x(f.kTP)],
-['kpol','(|M+|+|M-|)/(2|M|)',`(|${I.mp}|+|${I.mn}|)/(2*|${I.m}|)`,x(f.kpol)],
-['ks',`a0+a1(M1/M2)+a2(M1/M2)^2, V1/V2=${x(R.v,2)}`,`a=${R.c.map(c=>x(c,3)).join('; ')}; M1/M2=${x(R.r)}`,x(f.ks)],
-['kelec','dari sertifikat kalibrasi',I.kelec,x(f.kelec)],
-['M_corr','M * kTP * kelec * kpol * ks',`${I.m} * ${x(f.kTP)} * ${x(f.kelec)} * ${x(f.kpol)} * ${x(f.ks)}`,x(f.Mq)+' nC'],
-['Dw(zref)','M_corr * N_D,w * kQ (kQ=1)',`${x(f.Mq)} * ${I.nd}`,x(f.Dz)+' Gy'],
-['Dw(zmax)',I.setup=='SAD'?'Dw(zref)/TMR':'Dw(zref)/(PDD/100)',`${x(f.Dz)} / ${x(R.q)}`,x(f.Dmax)+' Gy'],
-['Laju dosis','Dw(zmax)/t',`${x(f.Dmax)} / ${I.time}`,x(f.rate)+' Gy/min'],
-['Deviasi (%)','((Dw(zmax) * 100) - Laju Dosis TPS) / Laju Dosis TPS',f.deviation==null?'-':`((${x(f.Dmax)} * 100) - ${I.tps}) / ${I.tps}`,f.deviation==null?'-':x(f.deviation)+' %']]}
+const mrow=(...parts)=>`<mrow>${parts.join('')}</mrow>`;
+const mi=s=>`<mi>${escapeHtml(s)}</mi>`,mn=n=>`<mn>${escapeHtml(n)}</mn>`,mo=s=>`<mo>${escapeHtml(s)}</mo>`,mtext=s=>`<mtext>${escapeHtml(s)}</mtext>`;
+const msub=(base,sub)=>`<msub>${base}${sub}</msub>`,msup=(base,sup)=>`<msup>${base}${sup}</msup>`;
+const mfrac=(a,b)=>`<mfrac>${a}${b}</mfrac>`,mfenced=content=>`<mfenced>${content}</mfenced>`;
+const math=content=>`<math display="block">${content}</math>`;
+const mval=value=>mtext(value==null||value===''?'-':String(value));
+function D(I,R){const f=R.f,M=mi('M'),Mplus=msup(M,mo('+')),Mminus=msup(M,mo('-')),Msub=mi('M'),kTP=msub(mi('k'),mi('TP')),kpol=msub(mi('k'),mi('pol')),ks=msub(mi('k'),mi('s')),kelec=msub(mi('k'),mi('elec')),Dw=msub(mi('D'),mi('w')),zref=msub(mi('z'),mi('ref')),zmax=msub(mi('z'),mi('max')),ND=msub(mi('N'),mrow(mi('D'),mo(','),mi('w'))),P0=msub(mi('P'),mn('0')),T0=msub(mi('T'),mn('0')),TPS=mi('TPS'),a0=msub(mi('a'),mn('0')),a1=msub(mi('a'),mn('1')),a2=msub(mi('a'),mn('2'));
+const abs=value=>mrow(mo('|'),value,mo('|'));
+const tempNum=mval(I.temp),t0Num=mval(I.t0),p0Num=mval(I.p0),pressNum=mval(I.press),mNum=mval(I.m);
+const kTPFormula=math(mrow(kTP,mo('='),mfrac(mrow(mn('273.2'),mo('+'),mi('T')),mrow(mn('273.2'),mo('+'),T0)),mo('×'),mfrac(P0,mi('P'))));
+const kTPSub=math(mrow(kTP,mo('='),mfrac(mrow(mn('273.2'),mo('+'),tempNum),mrow(mn('273.2'),mo('+'),t0Num)),mo('×'),mfrac(p0Num,pressNum)));
+const kpolFormula=math(mrow(kpol,mo('='),mfrac(mrow(abs(Mplus),mo('+'),abs(Mminus)),mrow(mn('2'),abs(Msub)))));
+const kpolSub=math(mrow(kpol,mo('='),mfrac(mrow(abs(mval(I.mp)),mo('+'),abs(mval(I.mn))),mrow(mn('2'),abs(mNum)))));
+const ratioFormula=mfrac(msub(mi('M'),mn('1')),msub(mi('M'),mn('2')));
+const ratioSub=mfrac(mval(I.m1),mval(I.m2));
+const ksFormula=math(mrow(ks,mo('='),a0,mo('+'),a1,ratioFormula,mo('+'),a2,msup(ratioFormula,mn('2'))));
+const ksSub=math(mrow(ks,mo('='),mn(x(R.c[0],6)),mo('+'),mn(x(R.c[1],6)),mo('×'),ratioSub,mo('+'),mn(x(R.c[2],6)),mo('×'),msup(ratioSub,mn('2')),mo(';'),msub(mi('V'),mn('1')),mo('/'),msub(mi('V'),mn('2')),mo('='),mn(x(R.v,4))));
+const Mcorr=msub(mi('M'),mi('corr')),Mformula=math(mrow(Mcorr,mo('='),M,mo('×'),kTP,mo('×'),kelec,mo('×'),kpol,mo('×'),ks));
+const Msubstitution=math(mrow(msub(mi('M'),mi('corr')),mo('='),mval(I.m),mo('×'),mn(x(f.kTP)),mo('×'),mn(x(f.kelec)),mo('×'),mn(x(f.kpol)),mo('×'),mn(x(f.ks))));
+const doseRefFormula=math(mrow(Dw,mfenced(zref),mo('='),msub(mi('M'),mi('corr')),mo('×'),ND,mo('×'),msub(mi('k'),mi('Q'))));
+const doseRefSub=math(mrow(Dw,mfenced(zref),mo('='),mn(x(f.Mq)),mo('×'),mval(I.nd),mo('×'),mn('1')));
+const correction=I.setup==='SAD'?mi('TMR'):mi('PDD');
+const doseMaxFormula=math(mrow(Dw,mfenced(zmax),mo('='),I.setup==='SAD'?mfrac(mrow(Dw,mfenced(zref)),correction):mfrac(mrow(Dw,mfenced(zref)),mrow(correction,mo('/'),mn('100')))));
+const doseMaxSub=math(mrow(Dw,mfenced(zmax),mo('='),mfrac(mn(x(f.Dz)),mn(x(R.q)))));
+const rateFormula=math(mrow(mi('R'),mo('='),mfrac(mrow(Dw,mfenced(zmax)),mi('t'))));
+const rateSub=math(mrow(mi('R'),mo('='),mfrac(mn(x(f.Dmax)),mval(I.time))));
+const deviationFormula=math(mrow(mi('Deviasi'),mo('='),mfrac(mrow(Dw,mfenced(zmax),mo('×'),mn('100'),mo('-'),TPS),TPS),mo('×'),mn('100%')));
+const deviationSub=f.deviation===null?math(mrow(mi('Deviasi'),mo('='),mo('-'))):math(mrow(mi('Deviasi'),mo('='),mfrac(mrow(mn(x(f.Dmax)),mo('×'),mn('100'),mo('-'),mval(I.tps)),mval(I.tps)),mo('×'),mn('100%')));
+return[
+{name:'kTP',symbol:kTP,formula:kTPFormula,sub:kTPSub,result:x(f.kTP),pdfFormula:'k_TP = [(273.2 + T)/(273.2 + T_0)] * (P_0/P)',pdfSub:`k_TP = [(273.2 + ${I.temp})/(273.2 + ${I.t0})] * (${I.p0}/${I.press})`},
+{name:'kpol',symbol:kpol,formula:kpolFormula,sub:kpolSub,result:x(f.kpol),pdfFormula:'k_pol = (|M+| + |M-|)/(2|M|)',pdfSub:`k_pol = (|${I.mp}| + |${I.mn}|)/(2|${I.m}|)`},
+{name:'ks',symbol:ks,formula:ksFormula,sub:ksSub,result:x(f.ks),pdfFormula:'k_s = a_0 + a_1(M_1/M_2) + a_2(M_1/M_2)^2',pdfSub:`k_s = ${x(R.c[0],6)} + ${x(R.c[1],6)} * (${I.m1}/${I.m2}) + ${x(R.c[2],6)} * (${I.m1}/${I.m2})^2; V_1/V_2 = ${x(R.v,4)}`},
+{name:'kelec',symbol:kelec,formula:math(mrow(kelec,mo('='),mi('nilai sertifikat kalibrasi'))),sub:math(mrow(kelec,mo('='),mval(I.kelec))),result:x(f.kelec),pdfFormula:'k_elec = nilai dari sertifikat kalibrasi',pdfSub:`k_elec = ${I.kelec}`},
+{name:'M_corr',symbol:Mcorr,formula:Mformula,sub:Msubstitution,result:x(f.Mq)+' nC',pdfFormula:'M_corr = M * k_TP * k_elec * k_pol * k_s',pdfSub:`M_corr = ${I.m} * ${x(f.kTP)} * ${x(f.kelec)} * ${x(f.kpol)} * ${x(f.ks)}`},
+{name:'Dw(zref)',symbol:mrow(Dw,mfenced(zref)),formula:doseRefFormula,sub:doseRefSub,result:x(f.Dz)+' Gy',pdfFormula:'D_w(z_ref) = M_corr * N_D,w * k_Q (k_Q = 1)',pdfSub:`D_w(z_ref) = ${x(f.Mq)} * ${I.nd} * 1`},
+{name:'Dw(zmax)',symbol:mrow(Dw,mfenced(zmax)),formula:doseMaxFormula,sub:doseMaxSub,result:x(f.Dmax)+' Gy',pdfFormula:I.setup==='SAD'?'D_w(z_max) = D_w(z_ref)/TMR':'D_w(z_max) = D_w(z_ref)/(PDD/100)',pdfSub:`D_w(z_max) = ${x(f.Dz)} / ${x(R.q)}`},
+{name:'Laju dosis',symbol:mi('R'),formula:rateFormula,sub:rateSub,result:x(f.rate)+' Gy/min',pdfFormula:'Laju dosis = D_w(z_max)/t',pdfSub:`Laju dosis = ${x(f.Dmax)} / ${I.time}`},
+{name:'Deviasi (%)',symbol:mi('Deviasi'),formula:deviationFormula,sub:deviationSub,result:f.deviation===null?'-':x(f.deviation)+' %',pdfFormula:'Deviasi (%) = [(D_w(z_max) * 100 - TPS)/TPS] * 100%',pdfSub:f.deviation===null?'-':`[( ${x(f.Dmax)} * 100 - ${I.tps})/${I.tps}] * 100%`}
+]}
 
 function run(){const w=$('#warn');try{const I=getI(),R=compute(I);cur={I,R};
 $('#rz').textContent=x(R.f.Dz)+' Gy';$('#rm').textContent=x(R.f.Dmax)+' Gy';$('#rr').textContent=x(R.f.rate)+' Gy/min';$('#rdv').textContent=R.f.deviation===null?'-':x(R.f.deviation)+' %';
-$('#det').innerHTML=D(I,R).map(r=>`<tr><td class="fw-semibold">${escapeHtml(r[0])}</td><td>${escapeHtml(r[1])}</td><td class="text-secondary">${escapeHtml(r[2])}</td><td class="fw-bold text-nowrap">${escapeHtml(r[3])}</td></tr>`).join('');
+$('#det').innerHTML=D(I,R).map(r=>`<article class="calc-step"><div class="calc-step-title"><strong><math display="inline">${r.symbol}</math></strong></div><div class="calc-equation"><span class="calc-equation-label">Rumus</span>${r.formula}<span class="calc-equation-label">Substitusi</span>${r.sub}<span class="calc-equation-label">Hasil akhir</span><math class="calc-result" display="block"><mrow>${r.symbol}<mo>=</mo><mtext>${escapeHtml(r.result)}</mtext></mrow></math></div></article>`).join('');
 w.className='small mt-2 text-warning';w.textContent=R.f.ks<1||R.f.ks>1.05?'Periksa ks: di luar rentang tipikal 1,000 sampai 1,050.':''}
 catch(e){cur=null;['rz','rm','rr','rdv'].forEach(k=>$('#'+k).textContent='-');$('#det').innerHTML='';w.className='small mt-2 text-secondary';w.textContent=typeof e=='string'?e:'Lengkapi input untuk menghitung.'}}
 document.addEventListener('input',e=>{if(e.target.closest('#form'))run()});
@@ -318,12 +360,44 @@ function openRec(i){Object.entries(hist[i].I).forEach(([k,v])=>{const el=$('#'+k
 async function del(i){if(!confirm('Hapus pengukuran ini?'))return;const h=hist[i],ownerId=currentSession?.user?.id;if(!sb||!ownerId||currentUser?.id!==ownerId||!h.sid)return toast('Riwayat tidak dapat dihapus tanpa sesi aktif.',1);const supabase=sb;try{const{error}=await supabase.from('Riwayat Pengukuran').delete().eq('id',h.sid).eq('user_id',ownerId).select('id').single();if(error)throw error;if(currentSession?.user?.id!==ownerId||currentUser?.id!==ownerId)return;hist.splice(i,1);renderHist();await loadDashboardLatest(true);toast('Pengukuran dihapus.')}catch(e){toast('Gagal menghapus dari Supabase: '+historyFailure(e),1)}}
 
 function pdf(rec){if(!rec)return toast('Belum ada hasil untuk diekspor.',1);if(!window.jspdf)return toast('Pustaka PDF belum termuat (perlu online sekali).',1);
-const d=new jspdf.jsPDF();let y=16;const L=(t,b)=>{d.setFont('helvetica',b?'bold':'normal');d.setFontSize(b?11:9.5);d.splitTextToSize(String(t),180).forEach(s=>{if(y>284){d.addPage();y=16}d.text(s,14,y);y+=5.5})};
-L('CoDose Calculator - Laporan Dosis Absolut Co-60 (IAEA TRS-398)',1);y+=2;
-G.forEach(([t,fs])=>{L(t,1);fs.forEach(([id,l])=>L(`${l}: ${rec.I[id]||'-'}`));y+=2});
-L('Faktor koreksi dan detail perhitungan',1);D(rec.I,rec.R).forEach(r=>{L(`${r[0]} = ${r[1]}`);L(`   = ${r[2]} = ${r[3]}`)});y+=2;
-L('Hasil',1);L(`Dw(zref) = ${x(rec.R.f.Dz)} Gy | Dw(zmax) = ${x(rec.R.f.Dmax)} Gy | Laju dosis = ${x(rec.R.f.rate)} Gy/min | Deviasi = ${rec.R.f.deviation==null?'-':x(rec.R.f.deviation)+' %'}`);y+=2;
-L('Alat bantu hitung; validasi dengan worksheet IAEA resmi dan verifikasi fisikawan medis sebelum dipakai klinis.');
+const d=new jspdf.jsPDF(),pageW=d.internal.pageSize.getWidth(),pageH=d.internal.pageSize.getHeight(),margin=14,contentW=pageW-margin*2,bottom=pageH-17;
+d.setProperties({title:'Laporan Pengukuran Dosis Absolut Co-60 - CoDose',subject:'Perhitungan dosis absolut mengacu IAEA TRS-398',author:'CoDose Calculator'});
+let y=18;
+const pageHeader=()=>{d.setFont('helvetica','bold');d.setFontSize(8);d.setTextColor(34,75,111);d.text('CoDose Calculator  |  Laporan dosis absolut Co-60',margin,11);d.setDrawColor(211,224,235);d.setLineWidth(.25);d.line(margin,14,pageW-margin,14)};
+const addPage=()=>{d.addPage();pageHeader();y=21};
+pageHeader();
+const ensure=height=>{if(y+height>bottom)addPage()};
+const textLines=(text,width,size)=>{d.setFontSize(size);return d.splitTextToSize(String(text??'-'),width)};
+function section(title){ensure(24);y+=3;d.setFillColor(232,241,248);d.setDrawColor(232,241,248);d.roundedRect(margin,y-4,contentW,8,1,1,'F');d.setFont('helvetica','bold');d.setFontSize(9.5);d.setTextColor(27,61,91);d.text(title,margin+2,y+1.5);y+=8}
+function table(headers,rows,widths){
+const fontSize=8,lineH=4.1,padX=2.2,padY=2.2,headerSize=8.1,headerLineH=4;
+const drawHeader=()=>{const lines=headers.map((value,i)=>textLines(value,widths[i]-padX*2,headerSize)),height=Math.max(...lines.map(a=>a.length))*headerLineH+padY*2;ensure(height+4);let xPos=margin;d.setFillColor(38,83,121);d.setDrawColor(38,83,121);d.rect(margin,y,contentW,height,'F');d.setFont('helvetica','bold');d.setFontSize(headerSize);d.setTextColor(255,255,255);lines.forEach((list,i)=>{list.forEach((line,j)=>d.text(line,xPos+padX,y+padY+headerLineH*(j+1)-.8));xPos+=widths[i]});y+=height};
+drawHeader();
+rows.forEach((row,index)=>{const lines=row.map((value,i)=>textLines(value,widths[i]-padX*2,fontSize)),height=Math.max(...lines.map(a=>a.length))*lineH+padY*2;if(y+height>bottom){addPage();drawHeader()}let xPos=margin;d.setFillColor(index%2?255:247, index%2?255:250,index%2?255:252);d.setDrawColor(216,228,237);d.rect(margin,y,contentW,height,'FD');d.setFont('helvetica','normal');d.setFontSize(fontSize);d.setTextColor(39,55,69);lines.forEach((list,i)=>{list.forEach((line,j)=>d.text(line,xPos+padX,y+padY+lineH*(j+1)-.8));xPos+=widths[i]});xPos=margin;widths.slice(0,-1).forEach(width=>{xPos+=width;d.line(xPos,y,xPos,y+height)});y+=height});
+}
+function paragraph(text){const lines=textLines(text,contentW,8.5),lineH=4.4;d.setFont('helvetica','normal');d.setFontSize(8.5);d.setTextColor(46,61,74);lines.forEach(line=>{ensure(lineH);d.text(line,margin,y);y+=lineH})}
+const shown=value=>value==null||String(value).trim()===''?'-':String(value);
+const fieldRows=fields=>fields.map(([id,label,, ,unit])=>[label,shown(rec.I[id])+(rec.I[id]!=null&&String(rec.I[id]).trim()!==''&&unit?' '+unit:'')]);
+const identity=[['Tanggal pengukuran',shown(rec.I.date)],['Mesin / sumber',shown(rec.I.machine)],['Phantom',shown(rec.I.phantom)],['Setup',shown(rec.I.setup)],['Chamber',`${shown(rec.I.cmodel)}${rec.I.cser?` / ${rec.I.cser}`:''}`]];
+d.setFont('helvetica','bold');d.setFontSize(17);d.setTextColor(24,52,77);d.text('Laporan Pengukuran Dosis Absolut',margin,y+8);y+=13;
+d.setFont('helvetica','normal');d.setFontSize(10);d.setTextColor(91,111,128);d.text('Co-60  |  Acuan perhitungan: IAEA TRS-398',margin,y);y+=8;
+section('1. Identitas pengukuran');table(['Identitas','Nilai'],identity,[55,contentW-55]);
+section('2. Kondisi referensi');table(['Parameter','Nilai'],fieldRows(G[0][1]),[75,contentW-75]);
+section('3. Data chamber dan kalibrasi');table(['Parameter','Nilai'],fieldRows([...G[1][1],...G[2][1]]),[75,contentW-75]);
+section('4. Data pengukuran dan parameter tambahan');table(['Parameter','Nilai'],fieldRows([...G[3][1],...G[4][1],...G[5][1],...G[6][1]]),[92,contentW-92]);
+if(shown(rec.I.note)!=='-'){y+=2;d.setFont('helvetica','bold');d.setFontSize(8.5);d.setTextColor(39,55,69);d.text('Catatan pengukuran:',margin,y);y+=4.5;paragraph(rec.I.note)}
+section('5. Faktor koreksi dan detail perhitungan');table(['Faktor','Rumus matematis','Substitusi angka','Hasil akhir'],D(rec.I,rec.R).map(r=>[r.name,r.pdfFormula,r.pdfSub,r.result]),[25,52,75,30]);
+section('6. Hasil akhir');table(['Besaran','Hasil'],[
+['Dosis serap air pada zref, Dw(zref)',`${x(rec.R.f.Dz)} Gy`],
+['Dosis serap air pada zmax, Dw(zmax)',`${x(rec.R.f.Dmax)} Gy`],
+['Laju dosis pada zmax',`${x(rec.R.f.rate)} Gy/min`],
+['Deviasi terhadap laju dosis TPS',rec.R.f.deviation===null?'-':`${x(rec.R.f.deviation)} %`]
+],[contentW-60,60]);
+section('7. Kesimpulan dan catatan validasi');
+paragraph(rec.R.f.deviation===null?'Perhitungan dosis dan laju dosis telah disusun dari data pengukuran yang dicantumkan. Deviasi terhadap TPS tidak dihitung karena nilai TPS tidak tersedia atau tidak valid.':'Perhitungan dosis dan laju dosis telah disusun dari data pengukuran yang dicantumkan. Deviasi terhadap laju dosis TPS adalah '+x(rec.R.f.deviation)+'%; bandingkan dengan kriteria toleransi yang berlaku di fasilitas.');
+paragraph('Laporan ini merupakan alat bantu hitung. Verifikasi data masukan, faktor koreksi, satuan, dan hasil secara independen menggunakan worksheet IAEA TRS-398 serta prosedur fisikawan medis sebelum digunakan untuk keputusan klinis.');
+if(rec.R.f.ks<1||rec.R.f.ks>1.05)paragraph('Catatan: ks berada di luar rentang tipikal 1,000 sampai 1,050; lakukan verifikasi terhadap data tegangan dan pembacaan.');
+for(let page=1;page<=d.internal.getNumberOfPages();page++){d.setPage(page);d.setDrawColor(211,224,235);d.line(margin,pageH-12,pageW-margin,pageH-12);d.setFont('helvetica','normal');d.setFontSize(7.5);d.setTextColor(105,122,137);d.text('CoDose Calculator - Verifikasi independen diperlukan',margin,pageH-7);d.text(`${page} / ${d.internal.getNumberOfPages()}`,pageW-margin,pageH-7,{align:'right'})}
 d.save(`CoDose_${rec.I.date||'laporan'}.pdf`)}
 
 const theme=()=>{const mode=themeMode==='dark'?'dark':'light';document.documentElement.setAttribute('data-bs-theme',mode);document.querySelectorAll('.theme-switch').forEach(b=>{b.setAttribute('aria-checked',String(mode==='dark'));b.setAttribute('aria-label',mode==='light'?'Light Mode':'Dark Mode');b.querySelector('.theme-thumb').innerHTML=mode==='light'?'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 15.4A8.5 8.5 0 0 1 8.6 3.8 8.6 8.6 0 1 0 20.2 15.4Z"/></svg>'})};
